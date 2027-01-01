@@ -1,12 +1,15 @@
 package ukuleleweb
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/peterbourgon/diskv/v3"
 )
 
@@ -213,5 +216,60 @@ func TestIsNotPageName(t *testing.T) {
 		if isPageName(pn) {
 			t.Errorf("isPageName(%q) = true, want false", pn)
 		}
+	}
+}
+
+func TestEditPageAutocompletePageNames(t *testing.T) {
+	pageNamesRE := regexp.MustCompile(`<script id="page-names" type="application/json">(.*?)</script>`)
+
+	store := diskv.New(diskv.Options{
+		BasePath:     t.TempDir(),
+		CacheSizeMax: 1024 * 1024,
+	})
+	ts := httptest.NewServer(NewServer(&Config{Store: store}))
+	t.Cleanup(ts.Close)
+
+	fetchNames := func(t *testing.T) []string {
+		t.Helper()
+		resp, err := http.Get(ts.URL + "/edit/MainPage")
+		if err != nil {
+			t.Fatalf("GET /edit/MainPage: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("Status code = %d, want %d", resp.StatusCode, http.StatusOK)
+		}
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("io.ReadAll: %v", err)
+		}
+		if !strings.Contains(string(body), `id="page-autocomplete"`) {
+			t.Errorf("edit page missing #page-autocomplete listbox")
+		}
+		m := pageNamesRE.FindSubmatch(body)
+		if m == nil {
+			t.Fatalf("edit page missing #page-names JSON script")
+		}
+		var names []string
+		if err := json.Unmarshal(m[1], &names); err != nil {
+			t.Fatalf("json.Unmarshal(%q): %v", m[1], err)
+		}
+		return names
+	}
+
+	// Empty store emits [] rather than null.
+	if got := fetchNames(t); got == nil || len(got) != 0 {
+		t.Errorf("empty store page names = %#v, want non-nil empty slice", got)
+	}
+
+	// Populated store emits valid wiki page names sorted alphabetically and excludes invalid keys.
+	for _, k := range []string{"ZebraPage", "AlphaPage", "MainPage", "notapage"} {
+		if err := store.WriteString(k, "body"); err != nil {
+			t.Fatalf("WriteString(%q): %v", k, err)
+		}
+	}
+	want := []string{"AlphaPage", "MainPage", "ZebraPage"}
+	if diff := cmp.Diff(want, fetchNames(t)); diff != "" {
+		t.Errorf("page names mismatch (-want +got):\n%s", diff)
 	}
 }

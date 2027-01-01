@@ -2,15 +2,19 @@
 <h1>{{.Title}}</h1>
 <aside id="preview"></aside>
 <form id="edit-page" method="post" accept-charset="utf-8" action="/edit/{{.PageName}}">
+<div class="editor-input">
 <textarea name="content" rows="40" cols="80" autofocus>
 {{- .SourceContent -}}
 </textarea>
+<ul id="page-autocomplete" class="page-autocomplete" role="listbox" aria-label="Page name suggestions" hidden></ul>
+</div>
 <span class="editor-tools">
 <button type="button" id="indent-btn" title="Indent (Ctrl+;)">&gt;</button>
 <button type="button" id="dedent-btn" title="Dedent">&lt;</button>
 <button type="submit">Save</button>
 </span>
 </form>
+<script id="page-names" type="application/json">{{.PageNames}}</script>
 <script>
 const editor = document.querySelector('textarea[name="content"]');
 const preview = document.getElementById('preview');
@@ -86,6 +90,97 @@ editor.addEventListener('keydown', (e) => {
 			const allIndented = text.split('\n').every(line => line.startsWith('> '));
 			return allIndented ? dedentLines(text) : indentLines(text);
 		});
+	}
+});
+
+const pageNames = JSON.parse(document.getElementById('page-names').textContent || '[]');
+const autocomplete = document.getElementById('page-autocomplete');
+const wikiPrefixRE = /(?:^|[\s(])([A-ZÄÖÜ][a-zäëöüßA-ZÄÖÜ]{1,})$/;
+const maxSuggestions = 10;
+let acMatches = [];
+let acIndex = 0;
+let acStart = 0;
+
+function hideAutocomplete() {
+	autocomplete.hidden = true;
+	autocomplete.replaceChildren();
+	acMatches = [];
+	acIndex = 0;
+}
+
+function renderAutocomplete() {
+	autocomplete.replaceChildren();
+	acMatches.forEach((name, idx) => {
+		const item = document.createElement('li');
+		item.setAttribute('role', 'option');
+		item.setAttribute('aria-selected', idx === acIndex ? 'true' : 'false');
+		item.textContent = name;
+		item.addEventListener('mousedown', (e) => {
+			e.preventDefault();
+			applyAutocomplete(name);
+		});
+		autocomplete.appendChild(item);
+	});
+	autocomplete.hidden = acMatches.length === 0;
+}
+
+function applyAutocomplete(name) {
+	const end = editor.selectionStart;
+	editor.focus();
+	editor.selectionStart = acStart;
+	editor.selectionEnd = end;
+	document.execCommand('insertText', false, name);
+	hideAutocomplete();
+	schedulePreviewUpdate();
+}
+
+function updateAutocomplete() {
+	if (pageNames.length === 0 || editor.selectionStart !== editor.selectionEnd) {
+		hideAutocomplete();
+		return;
+	}
+	const before = editor.value.slice(0, editor.selectionStart);
+	const match = wikiPrefixRE.exec(before);
+	if (!match) {
+		hideAutocomplete();
+		return;
+	}
+	const prefix = match[1];
+	const lower = prefix.toLowerCase();
+	const matches = pageNames
+		.filter(name => name.toLowerCase().startsWith(lower))
+		.slice(0, maxSuggestions);
+	if (matches.length === 0 || (matches.length === 1 && matches[0] === prefix)) {
+		hideAutocomplete();
+		return;
+	}
+	acStart = editor.selectionStart - prefix.length;
+	acMatches = matches;
+	acIndex = 0;
+	renderAutocomplete();
+}
+
+editor.addEventListener('input', updateAutocomplete);
+editor.addEventListener('blur', hideAutocomplete);
+editor.addEventListener('click', hideAutocomplete);
+editor.addEventListener('keydown', (e) => {
+	if (autocomplete.hidden || e.ctrlKey || e.metaKey || e.altKey) {
+		return;
+	}
+	if (e.key === 'ArrowDown') {
+		e.preventDefault();
+		acIndex = (acIndex + 1) % acMatches.length;
+		renderAutocomplete();
+	} else if (e.key === 'ArrowUp') {
+		e.preventDefault();
+		acIndex = (acIndex - 1 + acMatches.length) % acMatches.length;
+		renderAutocomplete();
+	} else if (e.key === 'Enter' || e.key === 'Tab') {
+		e.preventDefault();
+		applyAutocomplete(acMatches[acIndex]);
+	} else if (e.key === 'Escape') {
+		e.preventDefault();
+		hideAutocomplete();
 	}
 });
 </script>

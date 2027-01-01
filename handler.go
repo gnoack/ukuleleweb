@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"unicode"
@@ -36,6 +37,7 @@ type pageValues struct {
 	SourceContent string
 	Error         string
 	ReverseLinks  []string
+	PageNames     []string
 	FaviconURL    string
 	CSSURL        string
 }
@@ -65,6 +67,7 @@ func (h *PageHandler) serveEdit(w http.ResponseWriter, r *http.Request) {
 
 	pv := h.newPageValues(pageName)
 	pv.SourceContent = content
+	pv.PageNames = h.allPageNames()
 	if err := EditTmpl.Execute(w, pv); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -92,6 +95,7 @@ func (h *PageHandler) serveSave(w http.ResponseWriter, r *http.Request) {
 	pv := h.newPageValues(pageName)
 	pv.Error = "Internal error writing page"
 	pv.SourceContent = content
+	pv.PageNames = h.allPageNames()
 	if err := EditTmpl.Execute(w, pv); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -149,6 +153,20 @@ func (h *PageHandler) newPageValues(pageName string) *pageValues {
 		FaviconURL: *faviconURL,
 		CSSURL:     *cssURL,
 	}
+}
+
+func (h *PageHandler) allPageNames() []string {
+	var names []string
+	for p := range h.D.Keys(nil) {
+		if isPageName(p) {
+			names = append(names, p)
+		}
+	}
+	sort.Strings(names)
+	if names == nil {
+		return []string{}
+	}
+	return names
 }
 
 func (h *PageHandler) reverseLinks(pagename string) []string {

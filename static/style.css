@@ -9,6 +9,32 @@ body {
 textarea {
     width: 100%;
 }
+.editor-input {
+    position: relative;
+}
+.page-autocomplete {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    z-index: 10;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    background-color: white;
+    border: 1px solid #ccc;
+    border-top: none;
+    max-height: 14em;
+    overflow-y: auto;
+}
+.page-autocomplete li {
+    padding: 0.25em 0.5em;
+    cursor: pointer;
+}
+.page-autocomplete li[aria-selected="true"],
+.page-autocomplete li:hover {
+    background-color: #eef;
+}
 button {
     display: block;
     margin: 0.7em 0 0 auto;
